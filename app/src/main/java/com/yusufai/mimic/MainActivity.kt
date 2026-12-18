@@ -10,6 +10,8 @@ import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.*
@@ -18,11 +20,15 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
+import java.security.KeyStore
+import java.util.Base64
 import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : Activity() {
-    private lateinit var root: LinearLayout
     private lateinit var messages: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
@@ -34,12 +40,13 @@ class MainActivity : Activity() {
     private var recording = false
     private var busy = false
     private val worker = Executors.newSingleThreadExecutor()
-    private val prefs by lazy { getSharedPreferences("mimic_memory", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences("mimic_secure_store", MODE_PRIVATE) }
     private val history = JSONArray()
-    private val bg = Color.rgb(10, 10, 16)
-    private val panel = Color.rgb(24, 24, 35)
-    private val purple = Color.rgb(151, 105, 255)
-    private val muted = Color.rgb(157, 154, 174)
+    private val bg = Color.rgb(9, 9, 14)
+    private val panel = Color.rgb(25, 24, 35)
+    private val purple = Color.rgb(145, 100, 245)
+    private val muted = Color.rgb(163, 158, 181)
+    private val alias = "yusuf_mimic_api_key_v1"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,61 +55,59 @@ class MainActivity : Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         loadHistory()
         buildUi()
-        if (messages.childCount == 0) addMessage("assistant", "Merhaba! Ben Mimic. Mesajlarını yanıtlamak için önce sunucu adresini Ayarlar'dan ekle. Ses klonlama için yalnızca kendi sesini veya açık izin aldığın bir sesi kullan.")
+        if (messages.childCount == 0) addMessage("assistant",
+            "Merhaba! Ben Mimic. Groq veya OpenRouter ve Fish Audio anahtarlarını Ayarlar bölümünden kendin ekleyebilirsin. Anahtarlar bu cihazda Android Keystore ile şifrelenerek saklanır; Render/backend gerekmez.")
         updateStatus()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
-    private fun rounded(color: Int, radius: Int = 18, stroke: Int = 0): GradientDrawable =
+    private fun rounded(color: Int, radius: Int = 18, stroke: Int = 0) =
         GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != 0) setStroke(dp(1), stroke) }
 
     private fun buildUi() {
-        root = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(10))
             setBackgroundColor(bg)
         }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val title = TextView(this).apply {
-            text = "YUSUF AI"; textSize = 22f; letterSpacing = .08f
+        brand.addView(TextView(this).apply {
+            text = "YUSUF AI"; textSize = 23f; letterSpacing = .1f
             setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        }
-        val sub = TextView(this).apply { text = "M I M I C   •   SESLİ YAPAY ZEKÂ"; textSize = 10f; letterSpacing = .08f; setTextColor(purple) }
-        brand.addView(title); brand.addView(sub)
+        })
+        brand.addView(TextView(this).apply {
+            text = "M I M I C   •   PRIVATE AI"; textSize = 10f; letterSpacing = .12f; setTextColor(purple)
+        })
         top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        val settings = TextView(this).apply {
-            text = "⚙"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = rounded(panel, 15); setPadding(dp(12), dp(7), dp(12), dp(7))
+        top.addView(TextView(this).apply {
+            text = "⚙"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = rounded(panel, 15); setPadding(dp(13), dp(7), dp(13), dp(7))
             setOnClickListener { showSettings() }
-        }
-        top.addView(settings)
+        })
         root.addView(top, LinearLayout.LayoutParams(-1, dp(62)))
         statusText = TextView(this).apply { textSize = 11f; setTextColor(muted); setPadding(dp(2), dp(8), 0, dp(8)) }
         root.addView(statusText)
-
-        scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = false }
+        scroll = ScrollView(this).apply { clipToPadding = false }
         messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(14)) }
         scroll.addView(messages)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = rounded(panel, 22, Color.rgb(48, 43, 65))
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         input = EditText(this).apply {
             hint = "Mimic'e mesaj yaz..."; setHintTextColor(muted); setTextColor(Color.WHITE)
-            textSize = 15f; minHeight = dp(48); maxLines = 5; setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = null
+            textSize = 15f; minHeight = dp(48); maxLines = 5; setPadding(dp(8), dp(8), dp(8), dp(8)); background = null
         }
         composer.addView(input, LinearLayout.LayoutParams(-1, -2))
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL }
-        val attach = smallAction("＋") { addMessage("assistant", "Dosya ekleme özelliğini sonraki sürümde bağlayacağım.") }
-        controls.addView(attach, LinearLayout.LayoutParams(dp(42), dp(42)))
-        voiceButton = smallAction("🎙") { toggleRecording() }
-        controls.addView(voiceButton, LinearLayout.LayoutParams(dp(46), dp(42)))
-        val spacer = Space(this)
-        controls.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        controls.addView(actionButton("＋", 42) {
+            addMessage("assistant", "Dosya ekleme özelliği henüz bu sürüme eklenmedi.")
+        })
+        voiceButton = actionButton("🎙", 46) { toggleRecording() }
+        controls.addView(voiceButton)
+        controls.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
         sendButton = TextView(this).apply {
             text = "Gönder  ➤"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER; setTextColor(Color.WHITE); background = rounded(purple, 15)
@@ -114,72 +119,97 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    private fun smallAction(label: String, action: () -> Unit): TextView = TextView(this).apply {
+    private fun actionButton(label: String, width: Int, action: () -> Unit) = TextView(this).apply {
         text = label; textSize = 19f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
         background = rounded(Color.rgb(39, 36, 54), 14); setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(dp(width), dp(42)).apply { rightMargin = dp(6) }
     }
 
     private fun showSettings() {
-        val field = EditText(this).apply {
-            setText(prefs.getString("server_url", "") ?: "")
-            hint = "https://sunucu-adresin.onrender.com"
-            setTextColor(Color.WHITE); setHintTextColor(muted); textSize = 14f
-            setPadding(dp(12), dp(10), dp(12), dp(10)); background = rounded(panel)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
+        fun field(hintText: String, value: String = "", secret: Boolean = false): EditText {
+            val e = EditText(this).apply {
+                hint = hintText; setText(value); textSize = 14f
+                setTextColor(Color.WHITE); setHintTextColor(muted); setSingleLine(true)
+                setPadding(dp(12), dp(9), dp(12), dp(9)); background = rounded(panel)
+                if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            box.addView(e, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+            return e
         }
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
-        AlertDialog.Builder(this).setTitle("Sunucu bağlantısı")
-            .setMessage("Render backend adresini https:// ile gir. API anahtarlarını uygulamaya yazma; Render ortam değişkenlerinde sakla.")
-            .setView(wrap)
+        val provider = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Groq", "OpenRouter"))
+            setSelection(if (getValue("provider") == "openrouter") 1 else 0)
+        }
+        box.addView(TextView(this).apply { text = "Yapay zekâ sağlayıcısı"; setTextColor(Color.WHITE); textSize = 13f })
+        box.addView(provider, LinearLayout.LayoutParams(-1, dp(46)))
+        val groq = field("Groq API anahtarı", getValue("groq_key"), true)
+        val openrouter = field("OpenRouter API anahtarı", getValue("openrouter_key"), true)
+        val model = field("Model adı (ör. openai/gpt-oss-20b)", getValue("model").ifBlank { "openai/gpt-oss-20b" })
+        val fish = field("Fish Audio API anahtarı", getValue("fish_key"), true)
+        val note = TextView(this).apply {
+            text = "Anahtarlar yalnızca bu telefonda Android Keystore ile şifrelenir. Uygulama içinden girilen anahtar yine de cihazın güvenliğini kaybetmesi hâlinde risk altındadır. API kullanımı ücret doğurabilir; sağlayıcı hesabında harcama sınırı belirle."
+            textSize = 11f; setTextColor(muted)
+        }
+        box.addView(note)
+        AlertDialog.Builder(this).setTitle("API bağlantıları")
+            .setView(box)
             .setNegativeButton("İptal", null)
-            .setNeutralButton("Bağlantıyı test et") { _, _ ->
-                val value = field.text.toString().trim().trimEnd('/')
-                if (value.isNotBlank()) { prefs.edit().putString("server_url", value).apply(); testServer() }
+            .setNeutralButton("Anahtarları sil") { _, _ ->
+                listOf("groq_key", "openrouter_key", "fish_key").forEach { prefs.edit().remove(it).apply() }
+                updateStatus()
+                addMessage("assistant", "API anahtarları bu cihazdan silindi.")
             }
             .setPositiveButton("Kaydet") { _, _ ->
-                val value = field.text.toString().trim().trimEnd('/')
-                prefs.edit().putString("server_url", value).apply(); updateStatus()
+                val selected = if (provider.selectedItemPosition == 1) "openrouter" else "groq"
+                saveValue("provider", selected)
+                saveValue("groq_key", groq.text.toString().trim())
+                saveValue("openrouter_key", openrouter.text.toString().trim())
+                saveValue("model", model.text.toString().trim())
+                saveValue("fish_key", fish.text.toString().trim())
+                updateStatus()
+                addMessage("assistant", "API ayarları bu cihaza şifreli olarak kaydedildi.")
             }.show()
     }
 
-    private fun serverUrl(): String = (prefs.getString("server_url", "") ?: "").trim().trimEnd('/')
-
     private fun updateStatus() {
-        statusText.text = if (serverUrl().isBlank()) "● Sunucu ayarlanmamış  ·  Ayarlar'dan backend adresini ekle"
-        else "● Sunucu adresi kayıtlı  ·  Bağlantı kontrol edilebilir"
-    }
-
-    private fun testServer() {
-        val base = serverUrl()
-        if (base.isBlank()) return
-        statusText.text = "● Sunucu kontrol ediliyor…"
-        worker.execute {
-            val result = request("$base/health", "GET")
-            runOnUiThread {
-                statusText.text = if (result.first in 200..299) "● Sunucu çevrimiçi" else "● Bağlantı başarısız: ${result.second}"
-            }
-        }
+        val p = getValue("provider").ifBlank { "groq" }
+        val ai = getValue(if (p == "openrouter") "openrouter_key" else "groq_key").isNotBlank()
+        val fish = getValue("fish_key").isNotBlank()
+        statusText.text = "● ${p.uppercase()} ${if (ai) "hazır" else "anahtar eksik"}   •   Fish Audio ${if (fish) "hazır" else "anahtar eksik"}"
     }
 
     private fun sendMessage() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || busy) return
-        val base = serverUrl()
-        if (base.isBlank()) { addMessage("assistant", "Önce sağ üstteki ⚙ Ayarlar bölümüne Render backend adresini kaydet."); return }
-        addMessage("user", text)
-        input.text.clear()
-        busy = true; sendButton.text = "Yanıtlanıyor…"
+        val provider = getValue("provider").ifBlank { "groq" }
+        val key = getValue(if (provider == "openrouter") "openrouter_key" else "groq_key")
+        if (key.isBlank()) { addMessage("assistant", "Önce ⚙ Ayarlar bölümüne ${provider.uppercase()} API anahtarını ekle."); return }
+        addMessage("user", text); input.text.clear()
         val context = JSONArray()
         for (i in 0 until (history.length() - 1).coerceAtLeast(0)) context.put(history.getJSONObject(i))
-        val payload = JSONObject().put("message", text).put("history", context)
+        busy = true; sendButton.text = "Yanıtlanıyor…"
         worker.execute {
-            val result = request("$base/chat", "POST", payload.toString())
+            val base = if (provider == "openrouter") "https://openrouter.ai/api/v1/chat/completions" else "https://api.groq.com/openai/v1/chat/completions"
+            val model = getValue("model").ifBlank { if (provider == "openrouter") "openai/gpt-oss-20b:free" else "openai/gpt-oss-20b" }
+            val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", "Sen Yusuf AI Mimic adlı Türkçe konuşan yardımcı asistansın. Doğal, kısa ve yararlı yanıt ver. Bilmediğin bilgileri uydurma."))
+            for (i in 0 until context.length()) msgs.put(context.getJSONObject(i))
+            msgs.put(JSONObject().put("role", "user").put("content", text))
+            val headers = HashMap<String, String>()
+            headers["Authorization"] = "Bearer $key"
+            headers["Content-Type"] = "application/json"
+            if (provider == "openrouter") {
+                headers["HTTP-Referer"] = "https://github.com/yusuferdemkarakum2-stack/Yusuf-Ai"
+                headers["X-Title"] = "Yusuf AI Mimic"
+            }
+            val result = httpJson(base, JSONObject().put("model", model).put("messages", msgs).put("temperature", .7).toString(), headers)
             runOnUiThread {
                 busy = false; sendButton.text = "Gönder  ➤"
                 if (result.first in 200..299) {
-                    val reply = try { JSONObject(result.second).optString("reply", "Yanıt alınamadı.") } catch (_: Exception) { "Sunucudan geçersiz yanıt geldi." }
+                    val reply = try { JSONObject(result.second).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content") } catch (_: Exception) { "AI yanıtı okunamadı." }
                     addMessage("assistant", reply)
                     speakWithFish(reply)
-                } else addMessage("assistant", "Bağlantı/AI hatası (${result.first}): ${result.second}")
+                } else addMessage("assistant", "AI isteği başarısız (${result.first}): ${safeError(result.second)}")
             }
         }
     }
@@ -189,10 +219,9 @@ class MainActivity : Activity() {
         val bubble = TextView(this).apply {
             this.text = text; textSize = 15f; setTextColor(Color.WHITE); setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(dp(15), dp(12), dp(15), dp(12))
-            background = rounded(if (user) Color.rgb(76, 54, 119) else panel, 18)
+            background = rounded(if (user) Color.rgb(78, 55, 124) else panel, 18)
         }
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
             gravity = if (user) Gravity.END else Gravity.START
             setPadding(0, dp(4), 0, dp(4))
         }
@@ -201,23 +230,30 @@ class MainActivity : Activity() {
         if (role == "user" || role == "assistant") {
             history.put(JSONObject().put("role", role).put("content", text))
             while (history.length() > 20) history.remove(0)
-            saveHistory()
+            prefs.edit().putString("chat_history", history.toString()).apply()
         }
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun loadHistory() {
-        val raw = prefs.getString("chat_history", "[]") ?: "[]"
         try {
-            val saved = JSONArray(raw)
+            val saved = JSONArray(prefs.getString("chat_history", "[]") ?: "[]")
             for (i in 0 until saved.length()) {
-                val item = saved.getJSONObject(i)
-                history.put(item)
+                val item = saved.getJSONObject(i); history.put(item)
+                val role = item.optString("role")
+                if (role == "user" || role == "assistant") {
+                    val bubble = TextView(this).apply {
+                        text = item.optString("content"); textSize = 15f; setTextColor(Color.WHITE)
+                        setPadding(dp(15), dp(12), dp(15), dp(12))
+                        background = rounded(if (role == "user") Color.rgb(78,55,124) else panel, 18)
+                    }
+                    val row = LinearLayout(this).apply { gravity = if (role == "user") Gravity.END else Gravity.START; setPadding(0,dp(4),0,dp(4)) }
+                    row.addView(bubble, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * .82f).toInt(), -2))
+                    messages.addView(row)
+                }
             }
         } catch (_: Exception) {}
     }
-
-    private fun saveHistory() { prefs.edit().putString("chat_history", history.toString()).apply() }
 
     private fun toggleRecording() {
         if (recording) { stopRecording(); return }
@@ -237,7 +273,8 @@ class MainActivity : Activity() {
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                 setOutputFile(recordingFile!!.absolutePath); prepare(); start()
             }
-            recording = true; voiceButton.text = "■"; addMessage("assistant", "Ses kaydı başladı. Bitirmek için mikrofon düğmesine tekrar dokun.")
+            recording = true; voiceButton.text = "■"
+            addMessage("assistant", "Ses kaydı başladı. Bitirmek için mikrofon düğmesine tekrar dokun.")
         } catch (e: Exception) {
             recording = false; addMessage("assistant", "Mikrofon başlatılamadı: ${e.localizedMessage}")
         }
@@ -248,82 +285,145 @@ class MainActivity : Activity() {
         try { recorder?.stop() } catch (_: Exception) {}
         try { recorder?.release() } catch (_: Exception) {}
         recorder = null; recording = false; voiceButton.text = "🎙"
-        if (file == null || !file.exists() || file.length() < 1000) { addMessage("assistant", "Kayıt çok kısa. Birkaç saniyelik net bir örnek kaydet."); return }
-        AlertDialog.Builder(this)
-            .setTitle("Ses klonlama izni")
-            .setMessage("Bu sesin sana ait olduğunu veya sahibinden açık izin aldığını onaylıyor musun? Örnek yalnızca özel ses modelini oluşturmak için Fish Audio'ya gönderilecek.")
+        if (file == null || !file.exists() || file.length() < 1000) {
+            addMessage("assistant", "Kayıt çok kısa. Birkaç saniyelik net bir ses örneği kaydet."); return
+        }
+        AlertDialog.Builder(this).setTitle("Ses klonlama onayı")
+            .setMessage("Bu sesin sana ait olduğunu veya sahibinden açık izin aldığını onaylıyor musun? Ses örneği doğrudan Fish Audio'ya gönderilecek.")
             .setNegativeButton("Vazgeç", null)
-            .setPositiveButton("Evet, yükle") { _, _ -> uploadVoice(file) }
-            .show()
+            .setPositiveButton("Evet, Fish Audio'ya gönder") { _, _ -> uploadVoice(file) }.show()
     }
 
     private fun uploadVoice(file: File) {
-        val base = serverUrl()
-        if (base.isBlank()) { addMessage("assistant", "Ses klonlamak için önce Ayarlar'dan backend adresini kaydet."); return }
-        addMessage("assistant", "Ses örneği güvenli bağlantıyla Fish Audio'ya gönderiliyor…")
+        val key = getValue("fish_key")
+        if (key.isBlank()) { addMessage("assistant", "Önce Ayarlar'dan Fish Audio API anahtarını ekle."); return }
+        addMessage("assistant", "Ses örneği Fish Audio'ya gönderiliyor…")
         worker.execute {
-            val boundary = "----YusufMimic${System.currentTimeMillis()}"
-            val conn = (URL("$base/voice/clone").openConnection() as HttpURLConnection)
-            val response = try {
-                conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 120000
-                conn.doOutput = true; conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            val boundary = "----Mimic${System.currentTimeMillis()}"
+            val conn = URL("https://api.fish.audio/model").openConnection() as HttpURLConnection
+            val result = try {
+                conn.requestMethod = "POST"; conn.connectTimeout = 25000; conn.readTimeout = 120000
+                conn.doOutput = true
+                conn.setRequestProperty("Authorization", "Bearer $key")
+                conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                 conn.outputStream.use { out ->
-                    out.write("--$boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ntrue\r\n".toByteArray())
-                    out.write("--$boundary\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".toByteArray())
+                    fun part(name: String, value: String) {
+                        out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n".toByteArray())
+                    }
+                    part("type", "tts"); part("title", "Yusuf AI Mimic private voice")
+                    part("visibility", "private"); part("train_mode", "fast")
+                    out.write("--$boundary\r\nContent-Disposition: form-data; name=\"voices\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n".toByteArray())
                     file.inputStream().use { it.copyTo(out) }
                     out.write("\r\n--$boundary--\r\n".toByteArray())
                 }
                 val code = conn.responseCode
                 val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
                 Pair(code, body)
-            } catch (e: Exception) { Pair(0, e.message ?: "Upload başarısız") }
-            finally { conn.disconnect() }
+            } catch (e: Exception) { Pair(0, e.message ?: "Upload failed") } finally { conn.disconnect() }
             runOnUiThread {
-                if (response.first in 200..299) {
-                    val id = try { JSONObject(response.second).optString("voice_id") } catch (_: Exception) { "" }
-                    if (id.isNotBlank()) { prefs.edit().putString("fish_voice_id", id).apply(); addMessage("assistant", "Ses modelin oluşturuldu ve özel olarak kaydedildi. Artık yanıtlar bu sesle okunabilir.") }
-                    else addMessage("assistant", "Fish Audio yanıtında ses kimliği bulunamadı.")
-                } else addMessage("assistant", "Fish Audio yükleme hatası (${response.first}): ${response.second}")
+                if (result.first in 200..299) {
+                    val id = try { JSONObject(result.second).optString("_id").ifBlank { JSONObject(result.second).optString("id") } } catch (_: Exception) { "" }
+                    if (id.isNotBlank()) { saveValue("fish_voice_id", id); addMessage("assistant", "Özel ses modelin oluşturuldu. Durum: Fish Audio model işleme sürecini tamamlıyor olabilir.") }
+                    else addMessage("assistant", "Fish Audio yanıtında model kimliği bulunamadı: ${safeError(result.second)}")
+                } else addMessage("assistant", "Fish Audio hatası (${result.first}): ${safeError(result.second)}")
             }
         }
     }
 
     private fun speakWithFish(text: String) {
-        val id = prefs.getString("fish_voice_id", null) ?: return
-        val base = serverUrl()
+        val key = getValue("fish_key")
+        val voiceId = getValue("fish_voice_id")
+        if (key.isBlank()) return
         worker.execute {
-            val conn = (URL("$base/voice/speak").openConnection() as HttpURLConnection)
+            val body = JSONObject().put("text", text.take(3000)).put("format", "mp3")
+            if (voiceId.isNotBlank()) body.put("reference_id", voiceId)
+            val conn = URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection
             try {
-                conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 120000
-                conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
-                val body = JSONObject().put("text", text.take(3000)).put("voice_id", id).toString()
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode in 200..299) {
+                conn.requestMethod = "POST"; conn.connectTimeout = 25000; conn.readTimeout = 120000
+                conn.doOutput = true
+                conn.setRequestProperty("Authorization", "Bearer $key")
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.setRequestProperty("model", "s3-pro")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code in 200..299) {
                     val audio = File(cacheDir, "mimic_reply.mp3")
-                    conn.inputStream.use { input -> audio.outputStream().use { input.copyTo(it) } }
+                    conn.inputStream.use { src -> audio.outputStream().use { src.copyTo(it) } }
                     runOnUiThread {
-                        try { MediaPlayer().apply { setDataSource(audio.absolutePath); setOnCompletionListener { it.release() }; setOnErrorListener { p, _, _ -> p.release(); true }; prepare(); start() } }
-                        catch (_: Exception) { addMessage("assistant", "Ses dosyası oynatılamadı.") }
+                        try {
+                            MediaPlayer().apply {
+                                setDataSource(audio.absolutePath)
+                                setOnCompletionListener { it.release() }
+                                setOnErrorListener { player, _, _ -> player.release(); true }
+                                prepare(); start()
+                            }
+                        } catch (_: Exception) { addMessage("assistant", "Ses oynatılamadı.") }
                     }
+                } else {
+                    val detail = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
+                    runOnUiThread { addMessage("assistant", "Fish Audio ses hatası ($code): ${safeError(detail)}") }
                 }
-            } catch (_: Exception) {
-                runOnUiThread { addMessage("assistant", "Fish Audio ses üretimi başarısız oldu.") }
+            } catch (e: Exception) {
+                runOnUiThread { addMessage("assistant", "Fish Audio bağlantı hatası: ${e.localizedMessage}") }
             } finally { conn.disconnect() }
         }
     }
 
-    private fun request(url: String, method: String, body: String? = null): Pair<Int, String> {
+    private fun httpJson(url: String, body: String, headers: Map<String, String>): Pair<Int, String> {
+        val conn = URL(url).openConnection() as HttpURLConnection
         return try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.requestMethod = method; conn.connectTimeout = 20000; conn.readTimeout = 120000
-            if (body != null) {
-                conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
+            conn.requestMethod = "POST"; conn.connectTimeout = 25000; conn.readTimeout = 120000
+            conn.doOutput = true
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val response = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            conn.disconnect(); Pair(code, response)
-        } catch (e: Exception) { Pair(0, e.message ?: "Bağlantı kurulamadı") }
+            Pair(code, response)
+        } catch (e: Exception) { Pair(0, e.localizedMessage ?: "Network error") }
+        finally { conn.disconnect() }
+    }
+
+    private fun safeError(value: String): String = try {
+        JSONObject(value).optJSONObject("error")?.optString("message")
+            ?: JSONObject(value).optString("message").ifBlank { value.take(350) }
+    } catch (_: Exception) { value.take(350) }
+
+    private fun getValue(name: String): String {
+        val encrypted = prefs.getString(name, null) ?: return ""
+        return try { decrypt(encrypted) } catch (_: Exception) { "" }
+    }
+
+    private fun saveValue(name: String, value: String) {
+        if (value.isBlank()) { prefs.edit().remove(name).apply(); return }
+        prefs.edit().putString(name, encrypt(value)).apply()
+    }
+
+    private fun secretKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(cipher.iv + encrypted)
+    }
+
+    private fun decrypt(value: String): String {
+        val packed = Base64.getDecoder().decode(value)
+        val iv = packed.copyOfRange(0, 12)
+        val data = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(data), Charsets.UTF_8)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
