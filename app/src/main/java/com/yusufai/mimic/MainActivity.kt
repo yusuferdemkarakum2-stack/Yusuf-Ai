@@ -126,34 +126,83 @@ class MainActivity : Activity() {
     }
 
     private fun showSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), 0, dp(20), dp(12))
+        }
         fun field(hintText: String, value: String = "", secret: Boolean = false): EditText {
             val e = EditText(this).apply {
-                hint = hintText; setText(value); textSize = 14f
-                setTextColor(Color.WHITE); setHintTextColor(muted); setSingleLine(true)
-                setPadding(dp(12), dp(9), dp(12), dp(9)); background = rounded(panel)
-                if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                hint = hintText
+                setText(value)
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(muted)
+                setSingleLine(true)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isLongClickable = true
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = rounded(panel)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                if (secret) {
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+                } else inputType = android.text.InputType.TYPE_CLASS_TEXT
             }
-            box.addView(e, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(e, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(6) })
+            if (secret) {
+                val paste = TextView(this).apply {
+                    text = "YAPIŞTIR"; textSize = 10f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); background = rounded(Color.rgb(75, 57, 112), 10)
+                    setPadding(dp(8), 0, dp(8), 0)
+                    setOnClickListener {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip = clipboard.primaryClip
+                        if (clip != null && clip.itemCount > 0) {
+                            e.setText(clip.getItemAt(0).coerceToText(this@MainActivity).toString())
+                            e.setSelection(e.text.length)
+                            Toast.makeText(this@MainActivity, "Anahtar yapıştırıldı", Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(this@MainActivity, "Panoda metin yok", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row.addView(paste, LinearLayout.LayoutParams(dp(76), dp(44)).apply { rightMargin = dp(5) })
+                val toggle = TextView(this).apply {
+                    text = "GÖSTER"; textSize = 10f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); background = rounded(Color.rgb(55, 50, 70), 10)
+                    setPadding(dp(7), 0, dp(7), 0)
+                    setOnClickListener {
+                        val currentlyMasked = e.transformationMethod != null
+                        e.transformationMethod = if (currentlyMasked) null else android.text.method.PasswordTransformationMethod.getInstance()
+                        text = if (currentlyMasked) "GİZLE" else "GÖSTER"
+                        e.setSelection(e.text.length)
+                    }
+                }
+                row.addView(toggle, LinearLayout.LayoutParams(dp(67), dp(44)))
+            }
+            box.addView(row, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(7) })
             return e
         }
+
+        box.addView(TextView(this).apply { text = "Yapay zekâ sağlayıcısı"; setTextColor(Color.WHITE); textSize = 13f })
         val provider = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Groq", "OpenRouter"))
             setSelection(if (getValue("provider") == "openrouter") 1 else 0)
         }
-        box.addView(TextView(this).apply { text = "Yapay zekâ sağlayıcısı"; setTextColor(Color.WHITE); textSize = 13f })
-        box.addView(provider, LinearLayout.LayoutParams(-1, dp(46)))
+        box.addView(provider, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
         val groq = field("Groq API anahtarı", getValue("groq_key"), true)
         val openrouter = field("OpenRouter API anahtarı", getValue("openrouter_key"), true)
-        val model = field("Model adı (ör. openai/gpt-oss-20b)", getValue("model").ifBlank { if (provider.selectedItemPosition == 1) "openai/gpt-oss-20b:free" else "openai/gpt-oss-20b" })
+        val model = field("Model adı (ör. openai/gpt-oss-20b)", getValue("model").ifBlank {
+            if (provider.selectedItemPosition == 1) "openai/gpt-oss-20b:free" else "openai/gpt-oss-20b"
+        })
         val fish = field("Fish Audio API anahtarı", getValue("fish_key"), true)
-        val note = TextView(this).apply {
-            text = "Anahtarlar yalnızca bu telefonda Android Keystore ile şifrelenir. Uygulama içinden girilen anahtar yine de cihazın güvenliğini kaybetmesi hâlinde risk altındadır. API kullanımı ücret doğurabilir; sağlayıcı hesabında harcama sınırı belirle."
-            textSize = 11f; setTextColor(muted)
-        }
-        box.addView(note)
-        AlertDialog.Builder(this).setTitle("API bağlantıları")
-            .setView(box)
+        box.addView(TextView(this).apply {
+            text = "Anahtarlar bu telefonda şifreli saklanır. YAPIŞTIR panodaki metni ekler; GÖSTER anahtarını kontrol etmeni sağlar. API kullanımı ücret doğurabilir."
+            textSize = 11f; setTextColor(muted); setPadding(0, dp(4), 0, dp(8))
+        })
+        val scrollable = ScrollView(this).apply { isFillViewport = true; addView(box) }
+        val dialog = AlertDialog.Builder(this).setTitle("API bağlantıları")
+            .setView(scrollable)
             .setNegativeButton("İptal", null)
             .setNeutralButton("Anahtarları sil") { _, _ ->
                 listOf("groq_key", "openrouter_key", "fish_key").forEach { prefs.edit().remove(it).apply() }
@@ -169,7 +218,10 @@ class MainActivity : Activity() {
                 saveValue("fish_key", fish.text.toString().trim())
                 updateStatus()
                 addMessage("assistant", "API ayarları bu cihaza şifreli olarak kaydedildi.")
-            }.show()
+            }.create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.show()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     private fun updateStatus() {
