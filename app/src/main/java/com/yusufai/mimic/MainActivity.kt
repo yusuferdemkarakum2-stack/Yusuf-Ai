@@ -168,7 +168,9 @@ class MainActivity : Activity() {
         addMessage("user", text)
         input.text.clear()
         busy = true; sendButton.text = "Yanıtlanıyor…"
-        val payload = JSONObject().put("message", text).put("history", history)
+        val context = JSONArray()
+        for (i in 0 until (history.length() - 1).coerceAtLeast(0)) context.put(history.getJSONObject(i))
+        val payload = JSONObject().put("message", text).put("history", context)
         worker.execute {
             val result = request("$base/chat", "POST", payload.toString())
             runOnUiThread {
