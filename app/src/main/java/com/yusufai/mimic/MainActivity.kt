@@ -145,7 +145,7 @@ class MainActivity : Activity() {
         box.addView(provider, LinearLayout.LayoutParams(-1, dp(46)))
         val groq = field("Groq API anahtarı", getValue("groq_key"), true)
         val openrouter = field("OpenRouter API anahtarı", getValue("openrouter_key"), true)
-        val model = field("Model adı (ör. openai/gpt-oss-20b)", getValue("model").ifBlank { "openai/gpt-oss-20b" })
+        val model = field("Model adı (ör. openai/gpt-oss-20b)", getValue("model").ifBlank { if (provider.selectedItemPosition == 1) "openai/gpt-oss-20b:free" else "openai/gpt-oss-20b" })
         val fish = field("Fish Audio API anahtarı", getValue("fish_key"), true)
         val note = TextView(this).apply {
             text = "Anahtarlar yalnızca bu telefonda Android Keystore ile şifrelenir. Uygulama içinden girilen anahtar yine de cihazın güvenliğini kaybetmesi hâlinde risk altındadır. API kullanımı ücret doğurabilir; sağlayıcı hesabında harcama sınırı belirle."
