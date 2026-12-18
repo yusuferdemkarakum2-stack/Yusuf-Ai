@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.WindowManager
 import android.widget.*
 import android.graphics.Color
 import android.graphics.Typeface
@@ -29,6 +30,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(9, 9, 14)
         window.navigationBarColor = Color.rgb(9, 9, 14)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         tts = TextToSpeech(this, this)
         buildUi()
         restoreMemory()
@@ -37,42 +39,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun buildUi() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 12)
+            setPadding(dp(14), dp(14), dp(14), dp(10))
             setBackgroundColor(Color.rgb(9, 9, 14))
         }
         val header = TextView(this).apply {
             text = "YUSUF AI · MIMIC"; textSize = 23f
             typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         }
-        root.addView(header, LinearLayout.LayoutParams(-1, 54))
+        header.includeFontPadding = false
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(48)))
         val subtitle = TextView(this).apply {
             text = "ÖĞRENEN HAFIZA • SESLİ SOHBET"; textSize = 11f
             gravity = Gravity.CENTER; setTextColor(accent)
         }
-        root.addView(subtitle, LinearLayout.LayoutParams(-1, 28))
+        subtitle.includeFontPadding = false
+        root.addView(subtitle, LinearLayout.LayoutParams(-1, dp(24)))
         val scroll = ScrollView(this)
-        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 12) }
+        log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(10), dp(2), dp(10)) }
         scroll.addView(log)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         input = EditText(this).apply {
             hint = "Mimic'e bir şey yaz..."; setHintTextColor(Color.GRAY); setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(28, 27, 38)); setPadding(14, 10, 14, 10)
+            setBackgroundColor(Color.rgb(28, 27, 38)); setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        root.addView(input, LinearLayout.LayoutParams(-1, 52))
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, 9, 0, 0) }
+        input.minHeight = dp(50)
+        input.maxLines = 4
+        root.addView(input, LinearLayout.LayoutParams(-1, dp(54)))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) }
         val send = makeButton("GÖNDER")
         send.setOnClickListener { sendMessage() }
         val voice = makeButton("🎙 SES ÖĞRET")
         voice.setOnClickListener { toggleRecording() }
-        actions.addView(send, LinearLayout.LayoutParams(0, 50, 1f).apply { rightMargin = 6 })
+        actions.addView(send, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = 6 })
         actions.addView(voice, LinearLayout.LayoutParams(0, 50, 1f).apply { leftMargin = 6 })
         root.addView(actions)
         setContentView(root)
         addBubble("Mimic", "Merhaba. Bu ilk APK prototipidir. Sohbet hafızası cihazda saklanır; gerçek Groq ve Fish Audio bağlantısı backend adresi yapılandırıldıktan sonra etkinleşir.")
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
     private fun makeButton(label: String) = Button(this).apply {
-        text = label; textSize = 12f; setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(76, 53, 119))
+        text = label; textSize = 12f; minHeight = 0; minimumHeight = 0; includeFontPadding = false; setPadding(dp(6), 0, dp(6), 0); setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(76, 53, 119))
     }
 
     private fun sendMessage() {
@@ -141,7 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun addBubble(who: String, message: String) {
         val view = TextView(this).apply {
             text = "$who\n$message"; textSize = 15f; setTextColor(Color.WHITE)
-            setPadding(14, 12, 14, 12)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             setBackgroundColor(if (who == "Sen") Color.rgb(47, 39, 65) else Color.rgb(28, 28, 39))
         }
         log.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10 })
