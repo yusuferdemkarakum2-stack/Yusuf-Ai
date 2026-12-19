@@ -202,8 +202,8 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
                     } catch (_: Exception) { "Yusuf, cevap okunamadı." }
                     addMessage("assistant", answer)
                 } else {
-                    addMessage("assistant", "Bağlantı hatası (\${result.first}): " +
-                        result.second.take(260))
+                    val detail = readableApiError(result.first, result.second)
+                    addMessage("assistant", "Bağlantı hatası (" + result.first + "): " + detail)
                 }
             }
         }
