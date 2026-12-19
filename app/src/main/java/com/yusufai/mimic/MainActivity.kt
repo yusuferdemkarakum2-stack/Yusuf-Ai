@@ -81,6 +81,11 @@ class MainActivity : Activity() {
         })
         top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(TextView(this).apply {
+            text = "SEFA"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(75, 57, 112), 14); setPadding(dp(12), dp(11), dp(12), dp(11))
+            setOnClickListener { startActivity(android.content.Intent(this@MainActivity, SefaActivity::class.java)) }
+        }, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(7) })
+        top.addView(TextView(this).apply {
             text = "⚙"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = rounded(panel, 15); setPadding(dp(13), dp(7), dp(13), dp(7))
             setOnClickListener { showSettings() }
