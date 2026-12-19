@@ -164,8 +164,8 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
                 saveValue("api_key", key.text.toString().trim())
                 saveValue("base_url", base.text.toString().trim().trimEnd('/'))
                 saveValue("model", model.text.toString().trim())
-                status.text = if (getValue("api_key").isBlank()) "API anahtarı gerekli" else "AI bağlantısı yapılandırıldı"
-                addMessage("assistant", "Tamam Yusuf, ayarları kaydettim.")
+                status.text = if (getValue("api_key").isBlank()) "API anahtarı gerekli" else "Ayarlar kaydedildi • bağlantı mesaj gönderince test edilir"
+                addMessage("assistant", "Tamam, ayarları kaydettim. Bağlantıyı şimdi kontrol edebilirsin.")
             }.create()
         dialog.setOnShowListener {
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -209,6 +209,24 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
         }
     }
 
+    private fun readableApiError(code: Int, raw: String): String {
+        val message = try {
+            val root = JSONObject(raw)
+            root.optJSONObject("error")?.optString("message")
+                ?.takeIf { !it.isNullOrBlank() }
+                ?: root.optString("message").takeIf { it.isNotBlank() }
+                ?: raw
+        } catch (_: Exception) { raw }
+        return when {
+            code == 401 || message.contains("invalid api key", ignoreCase = true) ->
+                "API anahtarı reddedildi. Groq anahtarı gsk_ ile, OpenRouter anahtarı sk-or-v1- ile başlar. Doğru sağlayıcı anahtarını gir; başında/sonunda boşluk veya tırnak olmasın."
+            code == 403 -> "API anahtarının bu modele erişim izni yok. Sağlayıcı ve model ayarlarını kontrol et."
+            code == 404 -> "API adresi veya model adı bulunamadı. Groq için https://api.groq.com/openai/v1 adresini kullan."
+            code == 429 -> "İstek sınırına veya kullanım kotasına ulaşıldı. Biraz sonra tekrar dene."
+            code == 0 -> "Ağa bağlanılamadı: " + message
+            else -> message.take(220).ifBlank { "Sunucudan boş hata yanıtı geldi." }
+        }
+    }
     private fun request(url: String, body: String, key: String): Pair<Int, String> {
         val conn = URL(url).openConnection() as HttpURLConnection
         return try {
