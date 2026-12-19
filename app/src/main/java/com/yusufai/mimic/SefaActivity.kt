@@ -111,9 +111,43 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
                 hint = hintText; setText(value); setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
                 setSingleLine(true); textSize = 14f; background = rounded(panel)
                 setPadding(dp(10), dp(8), dp(10), dp(8))
-                if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                isFocusable = true; isFocusableInTouchMode = true; isLongClickable = true
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                if (secret) {
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+                } else inputType = android.text.InputType.TYPE_CLASS_TEXT
             }
-            box.addView(e, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(7) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(e, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(6) })
+            if (secret) {
+                val paste = TextView(this).apply {
+                    text = "YAPIŞTIR"; textSize = 10f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    background = rounded(Color.rgb(75, 57, 112), 10); setPadding(dp(8), 0, dp(8), 0)
+                    setOnClickListener {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip = clipboard.primaryClip
+                        if (clip != null && clip.itemCount > 0) {
+                            e.setText(clip.getItemAt(0).coerceToText(this@SefaActivity).toString())
+                            e.setSelection(e.text.length)
+                            Toast.makeText(this@SefaActivity, "Yapıştırıldı", Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(this@SefaActivity, "Panoda metin yok", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row.addView(paste, LinearLayout.LayoutParams(dp(78), dp(44)))
+                val toggle = TextView(this).apply {
+                    text = "GÖSTER"; textSize = 10f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    background = rounded(Color.rgb(55, 50, 70), 10); setPadding(dp(6), 0, dp(6), 0)
+                    setOnClickListener {
+                        val masked = e.transformationMethod != null
+                        e.transformationMethod = if (masked) null else android.text.method.PasswordTransformationMethod.getInstance()
+                        text = if (masked) "GİZLE" else "GÖSTER"
+                        e.setSelection(e.text.length)
+                    }
+                }
+                row.addView(toggle, LinearLayout.LayoutParams(dp(68), dp(44)).apply { leftMargin = dp(5) })
+            }
+            box.addView(row, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(7) })
             return e
         }
         val key = field("Groq / OpenRouter API anahtarı", getValue("api_key"), true)
@@ -123,7 +157,8 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
             text = "Groq: https://api.groq.com/openai/v1\nOpenRouter: https://openrouter.ai/api/v1\nAnahtar cihazda Android Keystore ile şifrelenir."
             textSize = 11f; setTextColor(Color.LTGRAY)
         })
-        AlertDialog.Builder(this).setTitle("Sefa Bot API ayarları").setView(box)
+        val scrollable = ScrollView(this).apply { isFillViewport = true; addView(box) }
+        val dialog = AlertDialog.Builder(this).setTitle("Sefa Bot API ayarları").setView(scrollable)
             .setNegativeButton("İptal", null)
             .setPositiveButton("Kaydet") { _, _ ->
                 saveValue("api_key", key.text.toString().trim())
@@ -131,7 +166,13 @@ Bilmediğin olayları olmuş gibi anlatma. Şakalaş ama tehdit, kavga veya ger�
                 saveValue("model", model.text.toString().trim())
                 status.text = if (getValue("api_key").isBlank()) "API anahtarı gerekli" else "AI bağlantısı yapılandırıldı"
                 addMessage("assistant", "Tamam Yusuf, ayarları kaydettim.")
-            }.show()
+            }.create()
+        dialog.setOnShowListener {
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), -2)
+        }
+        dialog.show()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
     }
 
     private fun sendMessage() {
